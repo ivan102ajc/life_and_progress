@@ -278,6 +278,16 @@ export default handle(async (req, res) => {
         }
       }
       await tg('sendMessage', { chat_id: msg.chat.id, text: reply, ...button });
+    } else if (/^F[A-Za-z0-9]{8}$/.test(payload)) {
+      // Приглашение в друзья: открываем игру сразу с заявкой.
+      const code = payload.slice(1).toUpperCase();
+      await tg('sendMessage', {
+        chat_id: msg.chat.id,
+        text: L(from,
+          '👋 Тебя позвали в друзья в «Древе жизни» — игре, где реальные дела растят дерево. Друзья видят деревья, уровни и огоньки друг друга (дневник и заметки остаются личными).\n\nНажми кнопку — заявка подставится сама.',
+          '👋 You’ve been invited to be friends in Tree of Life — a game where real-life activities grow a tree. Friends see each other’s trees, levels and streaks (journal and notes stay private).\n\nTap the button — the request will be filled in for you.'),
+        reply_markup: { inline_keyboard: [[{ text: L(from, '🤝 Открыть и добавить в друзья', '🤝 Open and add friend'), web_app: { url: `${url}/?friend=${code}` } }]] },
+      });
     } else if (/^\/support\b/.test(text) || payload === 'support') {
       await tg('sendMessage', {
         chat_id: msg.chat.id,
