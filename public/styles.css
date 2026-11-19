@@ -171,7 +171,7 @@ p { margin: 0; }
   .game:not([data-tab="tree"]) .scene-wrap { display: none; }
   .tabs {
     position: fixed; z-index: 30; left: 0; right: 0; bottom: 0;
-    display: grid; grid-template-columns: repeat(5, 1fr);
+    display: grid; grid-template-columns: repeat(6, 1fr);
     padding: 6px 4px calc(6px + var(--safe-b)); background: var(--surface);
     border-top: 1px solid var(--line);
   }
@@ -672,12 +672,12 @@ p { margin: 0; }
 .goal-done-list { margin-top: 16px; }
 .goal-done-list summary { cursor: pointer; font-weight: 700; color: var(--muted); }
 .is-pixel .goal { border-radius: 0; border: 2px solid var(--ink); }
-#tabs [data-tab="goals"] { position: relative; }
-#tabs [data-tab="goals"].has-dot::after {
+#tabs [data-tab] { position: relative; }
+#tabs [data-tab].has-dot::after {
   content: ""; position: absolute; top: 6px; right: calc(50% - 16px); width: 9px; height: 9px;
   border-radius: 50%; background: var(--bad); border: 2px solid var(--bg);
 }
-@media (min-width: 900px) { #tabs [data-tab="goals"].has-dot::after { top: -2px; right: -2px; } }
+@media (min-width: 900px) { #tabs [data-tab].has-dot::after { top: -2px; right: -2px; } }
 @keyframes flutter { 0%,100% { transform: scaleX(1) } 50% { transform: scaleX(.35) } }
 .butterfly ellipse { transform-box: fill-box; transform-origin: center; animation: flutter .5s ease-in-out infinite; animation-delay: inherit; }
 
@@ -756,3 +756,55 @@ p { margin: 0; }
 .warn-box a { color: inherit; font-weight: 700; }
 .warn-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .is-pixel .warn-box { border-radius: 0; border: 2px solid var(--ink); }
+
+/* Друзья */
+.friend-list { display: grid; gap: 10px; margin: 10px 0 16px; }
+.friend { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; transition: transform .15s; }
+.friend:active { transform: scale(.985); }
+.friend.req { cursor: default; }
+.friend.req.small { padding: 8px 12px; margin-bottom: 8px; }
+.avatar { flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 18px;
+  color: #fff; background: hsl(var(--h) 55% 48%); box-shadow: inset 0 -3px 0 rgba(0,0,0,.12); }
+.friend-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.friend-main strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friend-main small { color: var(--muted); font-size: 12.5px; }
+.friend-status .on { color: var(--good); font-weight: 700; }
+.mini-spheres { display: flex; gap: 3px; margin-top: 4px; }
+.mini-spheres i { width: 14px; height: 5px; border-radius: 3px; background: var(--c); }
+.req-actions { display: flex; gap: 6px; }
+.cheer-btn { flex: none; display: grid; justify-items: center; gap: 1px; min-width: 52px; padding: 6px 4px; border: 0; border-radius: 14px;
+  background: color-mix(in srgb, #3B9BE8 14%, var(--surface-2)); color: var(--ink); font: inherit; font-size: 20px; cursor: pointer; }
+.cheer-btn span { font-size: 11px; font-weight: 700; color: var(--muted); }
+.cheer-btn.is-done { opacity: .5; cursor: default; }
+.board { background: var(--surface); border-radius: var(--radius); padding: 12px 14px; margin: 10px 0 14px; }
+.board h3 { margin: 0 0 8px; font-size: 15px; }
+.board-row { display: grid; grid-template-columns: 28px minmax(0, 6.5em) 1fr auto; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; }
+.board-row.is-me { font-weight: 800; }
+.board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-row .bar { height: 8px; }
+.board-xp { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 2.5em; text-align: right; }
+.invite { background: var(--surface); border-radius: var(--radius); padding: 14px; margin: 14px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.invite h3 { margin: 0; }
+.invite p { margin: 0; }
+.code-box { display: grid; gap: 4px; justify-items: start; padding: 12px; border-radius: 14px; background: var(--surface-2); }
+.code-box .code { font-size: 26px; letter-spacing: .12em; font-variant-numeric: tabular-nums; font-family: ui-monospace, Menlo, Consolas, monospace; user-select: all; }
+.code-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.friend-add { display: flex; gap: 8px; }
+.friend-add input { flex: 1; width: 0; min-width: 0; font: inherit; font-size: 16px; padding: 11px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); text-transform: uppercase; }
+.friend-add input::placeholder { text-transform: none; }
+.friends-loading { display: grid; gap: 10px; margin: 14px 0; }
+.friends-loading i { display: block; height: 74px; border-radius: var(--radius); background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.friend-tree { margin: -4px -4px 4px; border-radius: var(--radius); clip-path: inset(0 round var(--radius)); pointer-events: none; aspect-ratio: 600 / 520; max-height: 46vh; display: flex; justify-content: center; background: var(--surface-2); }
+.friend-tree svg { width: 100%; height: 100%; display: block; }
+.friend-head { display: flex; align-items: center; gap: 12px; }
+.friend-head h2 { margin: 0; }
+.friend-head p { margin: 2px 0 0; font-size: 13px; }
+.fs-list { display: grid; gap: 6px; }
+.fs-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 38%; align-items: center; gap: 10px; font-size: 14px; }
+.fs-row .bar { height: 7px; }
+.fb-badges { display: flex; flex-wrap: wrap; gap: 8px; }
+.fb-badge { display: grid; justify-items: center; gap: 2px; width: 76px; font-size: 24px; text-align: center; }
+.fb-badge small { font-size: 10.5px; line-height: 1.15; color: var(--muted); }
+.is-pixel .friend, .is-pixel .board, .is-pixel .invite { border-radius: 0; border: 2px solid var(--ink); }
+@media (prefers-reduced-motion: reduce) { .friends-loading i { animation: none; } }

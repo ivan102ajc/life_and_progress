@@ -23,6 +23,7 @@ export const FEATURES = [
   { id: 'path', title: ['Путь дерева — карта достижений', 'Tree Path — the achievements map'] },
   { id: 'goals', title: ['Свои цели', 'Your own goals'] },
   { id: 'daily', title: ['«Сегодня», итоги и день отдыха', 'Today, summary and rest days'] },
+  { id: 'friends', title: ['Друзья', 'Friends'] },
 ];
 
 // nav — какой экран открыть перед шагом; target — что подсветить
@@ -120,6 +121,10 @@ export const STEPS = [
     title: ['Итоги', 'Summary'],
     text: ['В «Истории» появились «Итоги»: опыт за неделю в сравнении с прошлой, календарь активности и баланс сфер — видно, чему ты уделяешь мало внимания.',
       'History now has a Summary: this week’s XP versus last week, an activity calendar and the balance of your areas — so you can see what gets too little attention.'] },
+  { feature: 'friends', nav: { tab: 'friends' }, target: '[data-tab="friends"]',
+    title: ['Расти вместе с друзьями', 'Grow together with friends'],
+    text: ['Во вкладке «Друзья» можно добавить друга по коду или ссылке-приглашению. Вы будете видеть деревья, уровни и огоньки друг друга, соревноваться, кто больше вырастил за неделю, и «поливать» деревья, чтобы поддержать. Дневник, заметки и история отметок остаются только твоими.',
+      'In the Friends tab you can add a friend by code or invite link. You’ll see each other’s trees, levels and streaks, compete over who grew more this week, and “water” each other’s trees for support. Your journal, notes and history stay private.'] },
 ];
 
 const pick = (v) => (Array.isArray(v) ? T(v[0], v[1]) : v);
