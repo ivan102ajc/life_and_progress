@@ -3,6 +3,7 @@
 // во всех стилях на любом уровне (именно такая ошибка однажды уже попала к игрокам).
 
 import assert from 'node:assert/strict';
+import { buildProfile, parseCode } from '../api/friends.js';
 import { newSave, normalizeSave, compute, uid, goalProgress, earnedBadges, pathPerks, pathTier, PATH, stageFor } from '../public/js/game.js';
 import { renderTree, renderBranch } from '../public/js/tree.js';
 import { THEMES } from '../public/js/themes.js';
@@ -132,6 +133,29 @@ test('заброшенная ветвь оживает быстрее', () => {
   s.events.push({ id: 'h1', k: 'act', ref: 'h_walk', t: now - 1000, c: now });
   const after = compute(s, now).spheres.health.health;
   assert.ok(dry < 20 && after - dry >= 12, `было ${dry}, стало ${after}`);
+});
+
+test('друзья: в профиль не попадают личные записи', () => {
+  const s = newSave('П');
+  s.events.push({ id: 'p1', k: 'act', ref: 'h_walk', t: now - 1000, c: now, note: 'СЕКРЕТНАЯ ЗАМЕТКА', mood: 'great' });
+  s.events.push({ id: 'p2', k: 'act', ref: 'ca_x', t: now - 900, c: now });
+  s.custom.acts.push({ id: 'ca_x', sphere: 'mind', name: 'ЛИЧНОЕ ДЕЛО', xp: 20, sub: 'sb_x' });
+  s.custom.subs.push({ id: 'sb_x', sphere: 'mind', name: 'ТАЙНАЯ ПОДВЕТВЬ', order: 0, createdAt: 1 });
+  s.custom.goals.push({ id: 'g', kind: 'custom', title: 'ЛИЧНАЯ ЦЕЛЬ', sphere: 'mind', target: 1 });
+  const p = buildProfile({ id: 7, name: 'Петя', email: 'p@x.ru' }, s, { now, full: true });
+  const json = JSON.stringify(p);
+  for (const secret of ['СЕКРЕТНАЯ', 'ЛИЧНОЕ ДЕЛО', 'ТАЙНАЯ', 'ЛИЧНАЯ ЦЕЛЬ', 'p@x.ru', 'note', 'mood', 'ca_x', 'events']) {
+    assert.ok(!json.includes(secret), 'утечка: ' + secret);
+  }
+  assert.equal(p.today, 2);
+  assert.ok(p.tree.spheres.mind.subList.every(x => Object.keys(x).join() === 'xp'));
+});
+
+test('друзья: код из ввода, ссылки и приглашения', () => {
+  assert.equal(parseCode('k7qm-2xpa'), 'K7QM2XPA');
+  assert.equal(parseCode('https://life-and-progress.vercel.app/?friend=K7QM2XPA'), 'K7QM2XPA');
+  assert.equal(parseCode('https://t.me/bot?start=FK7QM2XPA'), 'K7QM2XPA');
+  assert.equal(parseCode(' K7QM 2XPA '), 'K7QM2XPA');
 });
 
 console.log(process.exitCode ? 'Есть ошибки' : `Все проверки пройдены: ${passed}`);

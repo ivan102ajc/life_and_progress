@@ -43,6 +43,8 @@ export const api = {
   feedback: (text, platform) => request('/api/feedback', { method: 'POST', body: { text, platform } }),
   reminders: (off) => request('/api/remind', { method: 'POST', body: { off } }),
   botInfo: () => request('/api/telegram'),
+  friends: (params = '') => request('/api/friends?tzo=' + new Date().getTimezoneOffset() + params),
+  friendsDo: (body) => request('/api/friends', { method: 'POST', body }),
   requestReset: (email) => request('/api/reset', { method: 'POST', body: { action: 'request', email } }),
   resetPassword: (code, password) => request('/api/reset', { method: 'POST', body: { action: 'reset', code, password } }),
   deleteAccount: (password) => request('/api/auth', { method: 'POST', body: { action: 'delete', password, confirm: true } }),

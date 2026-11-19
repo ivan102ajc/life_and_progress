@@ -7,7 +7,7 @@ import {
   findSub, subsOf, SUB_RULES, linkedAction, guessAction,
   STREAK_MILESTONES, nextMilestone,
   PATH, pathTier, pathPerks, earnedBadges,
-  findGoal, goalProgress, goalPeriod, GOAL_RULES,
+  findGoal, goalProgress, goalPeriod, GOAL_RULES, BADGES,
 } from './game.js';
 import { THEMES, THEME_BY_ID, applyTheme } from './themes.js';
 import { renderTree, renderBranch, subColor } from './tree.js';
@@ -60,6 +60,11 @@ async function start() {
   applyStaticTexts();
 
   // Переход по ссылке сброса пароля из Telegram — показываем экран нового пароля.
+  // ?friend=КОД — приглашение в друзья, ?tab=friends — открыть вкладку (из уведомлений бота).
+  const params = new URLSearchParams(location.search);
+  if (params.get('friend')) { try { sessionStorage.setItem('tol_friend', params.get('friend')); } catch { /* нет хранилища */ } }
+  if (params.get('tab') === 'friends') ui.tab = 'friends';
+  if (params.get('friend') || params.get('tab')) { try { history.replaceState(null, '', location.pathname); } catch { /* не важно */ } }
   const pwreset = new URLSearchParams(location.search).get('pwreset');
   if (pwreset) { showResetPassword(pwreset); return; }
 
@@ -155,6 +160,8 @@ async function loadGame() {
     showScreen('game');
     render();
     maybeStartTour();
+    checkFriendInbox();
+    offerFriendFromLink();
   } catch (err) {
     if (err.status === 401) {
       auth.token = null;
@@ -212,7 +219,7 @@ function applyStaticTexts() {
   document.title = T('Древо жизни', 'Tree of Life');
   const desc = document.querySelector('meta[name="description"]');
   if (desc) desc.setAttribute('content', T('Игра для саморазвития: реальные полезные дела растят твоё дерево, а вредные привычки заставляют листья желтеть.', 'A self-improvement game: real useful activities grow your tree, bad habits turn its leaves yellow.'));
-  const tabs = { tree: T('Дерево', 'Tree'), log: T('Отметить', 'Log'), goals: T('Цели', 'Goals'), skills: T('Развитие', 'Growth'), history: T('История', 'History') };
+  const tabs = { tree: T('Дерево', 'Tree'), log: T('Отметить', 'Log'), goals: T('Цели', 'Goals'), skills: T('Развитие', 'Growth'), friends: T('Друзья', 'Friends'), history: T('История', 'History') };
   for (const [tab, label] of Object.entries(tabs)) {
     const span = document.querySelector(`#tabs [data-tab="${tab}"] span`);
     if (span) span.textContent = label;
@@ -710,9 +717,10 @@ function render() {
   // Точка на вкладке «Цели», если есть награда, которую можно забрать.
   const readyGoal = activeGoals().some(g => { const p = goalProgress(ui.save, st, g); return g.kind !== 'custom' && p.done && !p.claimed; });
   $('#tabs [data-tab="goals"]')?.classList.toggle('has-dot', readyGoal);
+  markFriendsTab();
   const panel = $('#panel');
   panel.innerHTML = ui.zoom ? panelBranch(st) : {
-    tree: panelTree, log: panelLog, goals: panelGoals, skills: panelSkills, materials: panelMaterials, history: panelHistory,
+    tree: panelTree, log: panelLog, goals: panelGoals, skills: panelSkills, friends: panelFriends, materials: panelMaterials, history: panelHistory,
   }[ui.tab](st);
   syncTelegram();
 }
@@ -1179,6 +1187,241 @@ function archiveGoal(id) {
   closeSheet();
   commit();
   toast(T('Цель убрана из списка', 'Goal removed from the list'), 'info');
+}
+
+// --- Вкладка «Друзья» ---
+// Данные друзей приходят с сервера (только итоги, без личных записей).
+const FRIENDS_TTL = 30 * 1000;
+function loadFriends(force = false) {
+  if (ui.friendsLoading || (!force && ui.friends && Date.now() - ui.friendsAt < FRIENDS_TTL)) return;
+  ui.friendsLoading = true;
+  api.friends().then((r) => {
+    ui.friends = r; ui.friendsAt = Date.now(); ui.friendsError = null;
+    ui.friendIncoming = r.incoming.length;
+  }).catch((e) => { ui.friendsError = e.message; }).finally(() => {
+    ui.friendsLoading = false;
+    if (ui.tab === 'friends' && $('#sheet').hidden && !tourActive()) render();
+  });
+}
+
+// «Полили дерево» и новые заявки — проверяем при входе и при возвращении в игру.
+async function checkFriendInbox() {
+  if (!ui.user || !navigator.onLine) return;
+  try {
+    const r = await api.friends('&inbox=1');
+    for (const c of r.cheers.slice(-3)) toast(T(`💧 ${c.fromName} полил(а) твоё дерево`, `💧 ${c.fromName} watered your tree`), 'good');
+    if (r.cheers.length > 3) toast(T(`💧 И ещё ${r.cheers.length - 3} — друзья болеют за тебя!`, `💧 And ${r.cheers.length - 3} more — your friends are rooting for you!`), 'good');
+    if (r.incoming !== ui.friendIncoming) { ui.friendIncoming = r.incoming; if (r.incoming) ui.friendsAt = 0; markFriendsTab(); }
+  } catch { /* не критично */ }
+}
+function markFriendsTab() {
+  $('#tabs [data-tab="friends"]')?.classList.toggle('has-dot', Boolean(ui.friendIncoming));
+}
+
+const fmtCode = (c) => c ? c.slice(0, 4) + '-' + c.slice(4) : '';
+function inviteLink(code) {
+  return botName ? `https://t.me/${botName}?start=F${code}` : `${location.origin}/?friend=${code}`;
+}
+function agoText(t) {
+  if (!t) return T('ещё ничего не отмечал', 'nothing logged yet');
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 60) return m < 2 ? T('только что', 'just now') : T(`${ruN(m, ['минуту', 'минуты', 'минут'])} назад`, `${m} min ago`);
+  const h = Math.floor(m / 60);
+  if (h < 24) return T(`${ruN(h, ['час', 'часа', 'часов'])} назад`, `${h} h ago`);
+  const d = Math.floor(h / 24);
+  return d === 1 ? T('вчера', 'yesterday') : T(`${ruN(d, ['день', 'дня', 'дней'])} назад`, `${d} days ago`);
+}
+function avatar(name, id) {
+  const hue = (Number(id) * 67) % 360;
+  return `<span class="avatar" style="--h:${hue}" aria-hidden="true">${esc((name || '?').trim().charAt(0).toUpperCase() || '?')}</span>`;
+}
+const stageText = (f) => f.stage ? T(f.stage.name, f.stage.en) : '—';
+function friendStatus(f) {
+  const parts = [];
+  if (f.today) parts.push(`<span class="on">● ${T(`сегодня ${ruN(f.today, ['дело', 'дела', 'дел'])}`, `${f.today} today`)}</span>`);
+  else parts.push(T(`последняя отметка: ${agoText(f.lastActive)}`, `last entry: ${agoText(f.lastActive)}`));
+  if (f.streak) parts.push(`🔥 ${f.streak}`);
+  return parts.join(' · ');
+}
+function miniSpheres(f) {
+  return `<span class="mini-spheres" aria-hidden="true">${SPHERES.map((sp) => {
+    const s = f.spheres.find(x => x.id === sp.id);
+    const lvl = s?.started ? Math.min(1, 0.25 + s.level / 20) : 0.12;
+    return `<i style="--c:${sp.color};opacity:${lvl.toFixed(2)}" title="${esc(nm(sp))}: ${s?.level || 0}"></i>`;
+  }).join('')}</span>`;
+}
+
+function panelFriends() {
+  const d = ui.friends;
+  if (!d) {
+    loadFriends();
+    return `<div class="panel-head"><h2>${T('Друзья', 'Friends')}</h2></div>` + (ui.friendsError
+      ? `<div class="callout"><p>${esc(ui.friendsError)}</p><button class="btn btn-primary" data-action="friends-reload">${T('Попробовать снова', 'Try again')}</button></div>`
+      : `<div class="friends-loading"><i></i><i></i><i></i></div>`);
+  }
+  if (Date.now() - ui.friendsAt > FRIENDS_TTL) loadFriends();
+  supportLink(); // подгружает имя бота для ссылки-приглашения
+  const cheered = new Set(d.cheered);
+  const incoming = d.incoming.map(r => `
+    <div class="friend req">
+      ${avatar(r.name, r.id)}
+      <div class="friend-main"><strong>${esc(r.name)}</strong><small>${T('хочет дружить с тобой', 'wants to be your friend')}</small></div>
+      <div class="req-actions">
+        <button class="btn btn-small btn-primary" data-action="friend-accept" data-id="${r.id}">${T('Принять', 'Accept')}</button>
+        <button class="btn btn-small btn-ghost" data-action="friend-decline" data-id="${r.id}" aria-label="${T('Отклонить', 'Decline')}">✕</button>
+      </div>
+    </div>`).join('');
+  const friends = [...d.friends].sort((a, b) => (b.today > 0) - (a.today > 0) || b.lastActive - a.lastActive);
+  const cards = friends.map(f => `
+    <div class="friend" data-action="open-friend" data-id="${f.id}" role="button" tabindex="0">
+      ${avatar(f.name, f.id)}
+      <div class="friend-main">
+        <strong>${esc(f.name)}</strong>
+        <small>${T('ур.', 'lv')} ${f.level} · ${esc(stageText(f))}</small>
+        <small class="friend-status">${friendStatus(f)}</small>
+        ${miniSpheres(f)}
+      </div>
+      <button class="cheer-btn${cheered.has(f.id) ? ' is-done' : ''}" data-action="cheer" data-id="${f.id}" ${cheered.has(f.id) ? 'disabled' : ''}
+        aria-label="${cheered.has(f.id) ? T('Сегодня уже полито', 'Already watered today') : T('Полить дерево', 'Water the tree')}">💧<span>${cheered.has(f.id) ? T('полито', 'done') : T('полить', 'water')}</span></button>
+    </div>`).join('');
+  // Рейтинг за 7 дней: ты и друзья.
+  const board = [{ ...d.me, isMe: true }, ...d.friends].sort((a, b) => b.weekXp - a.weekXp);
+  const top = Math.max(1, ...board.map(x => x.weekXp));
+  const medal = (i) => ['🥇', '🥈', '🥉'][i] || `${i + 1}.`;
+  const boardHtml = d.friends.length ? `
+    <section class="board">
+      <h3>🏆 ${T('Кто больше вырастил за 7 дней', 'Who grew the most in 7 days')}</h3>
+      ${board.map((x, i) => `
+        <div class="board-row${x.isMe ? ' is-me' : ''}">
+          <span class="board-place">${medal(i)}</span>
+          <span class="board-name">${esc(x.isMe ? T('Ты', 'You') : x.name)}</span>
+          <span class="bar"><i style="width:${Math.round(x.weekXp / top * 100)}%"></i></span>
+          <span class="board-xp">${x.weekXp}</span>
+        </div>`).join('')}
+    </section>` : '';
+  const outgoing = d.outgoing.length ? `
+    <h3 class="list-title">${T('Ждём ответа', 'Waiting for a reply')}</h3>
+    ${d.outgoing.map(r => `<div class="friend req small">${avatar(r.name, r.id)}<div class="friend-main"><strong>${esc(r.name)}</strong><small>${T('заявка отправлена', 'request sent')}</small></div>
+      <button class="btn btn-small btn-ghost" data-action="friend-decline" data-id="${r.id}">${T('Отменить', 'Cancel')}</button></div>`).join('')}` : '';
+  const invite = `
+    <section class="invite">
+      <h3>${d.friends.length ? T('Добавить друга', 'Add a friend') : T('Растите вместе 🌳', 'Grow together 🌳')}</h3>
+      ${d.friends.length ? '' : `<p class="muted">${T('Позови друзей — и вы будете видеть деревья, уровни и огоньки друг друга, соревноваться за неделю и поливать деревья, чтобы поддержать. Дневник, заметки и история отметок остаются только твоими.', 'Invite friends — you’ll see each other’s trees, levels and streaks, compete each week and water each other’s trees for support. Your journal, notes and history stay private.')}</p>`}
+      <div class="code-box">
+        <span class="muted small">${T('Твой код друга', 'Your friend code')}</span>
+        <b class="code">${fmtCode(d.code)}</b>
+        <div class="code-actions">
+          <button class="btn btn-small btn-primary" data-action="friend-share">${T('Пригласить', 'Invite')}</button>
+          <button class="btn btn-small btn-ghost" data-action="friend-copy">${T('Скопировать код', 'Copy code')}</button>
+        </div>
+      </div>
+      <form id="friend-form" class="friend-add" novalidate>
+        <input name="code" placeholder="${T('Код друга', 'Friend code')}" autocomplete="off" autocapitalize="characters" maxlength="80" aria-label="${T('Код друга', 'Friend code')}">
+        <button class="btn btn-primary" type="submit">${T('Добавить', 'Add')}</button>
+      </form>
+    </section>`;
+  return `
+    <div class="panel-head">
+      <h2>${T('Друзья', 'Friends')}</h2>
+      <p class="muted">${d.friends.length ? T('Друзья видят твоё дерево, уровни и огоньки — но не дневник, заметки и историю отметок.', 'Friends see your tree, levels and streaks — not your journal, notes or history.') : ''}</p>
+    </div>
+    ${incoming ? `<h3 class="list-title">${T('Заявки в друзья', 'Friend requests')}</h3><div class="friend-list">${incoming}</div>` : ''}
+    ${boardHtml}
+    ${cards ? `<div class="friend-list">${cards}</div>` : ''}
+    ${outgoing}
+    ${invite}`;
+}
+
+// Дерево друга рисуется на той же странице, что и твоё, — у SVG свои id.
+function scopeSvg(svg, prefix) {
+  return svg.replace(/id="([^"]+)"/g, `id="${prefix}$1"`).replace(/url\(#([^)]+)\)/g, `url(#${prefix}$1)`).replace(/href="#([^"]+)"/g, `href="#${prefix}$1"`);
+}
+
+async function openFriend(id) {
+  openSheet(`<div class="friends-loading"><i></i><i></i><i></i></div>`);
+  let f;
+  try { f = (await api.friends('&id=' + id)).friend; } catch (e) { closeSheet(); toast(e.message, 'bad'); return; }
+  const tree = { ...f.tree, perks: { ...f.tree.perks, decor: new Set(f.tree.perks.decor) } };
+  const theme = THEME_BY_ID[f.theme] || THEME_BY_ID.spring;
+  const svg = scopeSvg(renderTree(tree, theme, { reduceMotion: true }), 'fr' + f.id + '-');
+  const spheres = SPHERES.map((sp) => {
+    const s = f.spheres.find(x => x.id === sp.id) || { level: 0, health: 0 };
+    return `<div class="fs-row"><span>${sp.icon} ${esc(nm(sp))}</span><b>${T('ур.', 'lv')} ${s.level}</b>
+      <span class="bar" title="${T('сила', 'vitality')} ${s.health}%"><i style="width:${s.started ? s.health : 0}%;background:${sp.color}"></i></span></div>`;
+  }).join('');
+  const streaks = (f.topStreaks || []).map(k => { const a = findAction(ui.save, k.act); return a ? `<span class="chip">🔥 ${k.days} · ${esc(nm(a))}</span>` : ''; }).join('');
+  const badges = BADGES.filter(b => f.badges.includes(b.id)).map(b => `<span class="fb-badge" title="${esc(T(b.desc[0], b.desc[1]))}">${b.icon}<small>${esc(T(b.name[0], b.name[1]))}</small></span>`).join('');
+  openSheet(`
+    <div class="friend-tree">${svg}</div>
+    <div class="friend-head">${avatar(f.name, f.id)}<div><h2>${esc(f.name)}</h2><p class="muted">${T('ур.', 'lv')} ${f.level} · ${esc(stageText(f))} · ${friendStatus(f)}</p></div></div>
+    <div class="stat-tiles">
+      <div class="stat-tile"><b>+${f.weekXp}</b><span>${T('опыта за 7 дней', 'XP in 7 days')}</span></div>
+      <div class="stat-tile"><b>${f.totalXp}</b><span>${T('опыта всего', 'XP in total')}</span></div>
+      <div class="stat-tile"><b>🔥 ${f.streak}</b><span>${T('лучший огонёк сейчас', 'best streak now')}</span></div>
+      <div class="stat-tile"><b>💧 ${f.cheers}</b><span>${T('раз полили друзья', 'times watered by friends')}</span></div>
+    </div>
+    <h3>${T('Ветви', 'Branches')}</h3>
+    <div class="fs-list">${spheres}</div>
+    ${streaks ? `<h3>${T('Огоньки', 'Streaks')}</h3><div class="chips wrap">${streaks}</div>` : ''}
+    <h3>${T('Бейджи', 'Badges')} <span class="muted small">${f.badges.length}/${BADGES.length}</span></h3>
+    ${badges ? `<div class="fb-badges">${badges}</div>` : `<p class="muted small">${T('Пока нет — всё впереди.', 'None yet — all ahead.')}</p>`}
+    <div class="sheet-actions stack">
+      <button class="btn btn-primary" data-action="cheer" data-id="${f.id}" ${f.cheeredToday ? 'disabled' : ''}>💧 ${f.cheeredToday ? T('Сегодня уже полито', 'Already watered today') : T('Полить дерево — поддержать', 'Water the tree — cheer them on')}</button>
+      <button class="btn btn-ghost btn-danger-text" data-action="friend-remove-ask" data-id="${f.id}">${T('Удалить из друзей', 'Remove friend')}</button>
+    </div>`);
+}
+
+async function friendAction(body, okText) {
+  try {
+    const r = await api.friendsDo(body);
+    if (r.message || okText) toast(r.message || okText, 'good');
+    haptic('success');
+    ui.friendsAt = 0; loadFriends(true);
+    return r;
+  } catch (e) { toast(e.message, 'bad'); return null; }
+}
+
+async function cheerFriend(id) {
+  const r = await friendAction({ action: 'cheer', id: Number(id) });
+  if (!r) return;
+  toast(r.already ? T('Сегодня ты уже поливал это дерево', 'You already watered this tree today') : T('💧 Полито! Друг увидит, что ты за него болеешь', '💧 Watered! Your friend will see you’re rooting for them'), r.already ? 'info' : 'good');
+  if (ui.friends) ui.friends.cheered = [...new Set([...ui.friends.cheered, Number(id)])];
+  if (!$('#sheet').hidden) closeSheet();
+  render();
+}
+
+async function shareInvite() {
+  const code = ui.friends?.code;
+  if (!code) return;
+  if (!botName) { try { botName = (await api.botInfo()).bot || null; } catch { /* без бота — ссылка на сайт */ } }
+  const link = inviteLink(code);
+  const text = T(`Давай расти вместе в «Древе жизни» 🌳 Мой код друга: ${fmtCode(code)}`, `Let’s grow together in Tree of Life 🌳 My friend code: ${fmtCode(code)}`);
+  if (TG.wa?.openTelegramLink) { TG.wa.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`); return; }
+  if (navigator.share) { try { await navigator.share({ text, url: link }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  copyText(`${text}\n${link}`, T('Приглашение скопировано — отправь его другу', 'Invite copied — send it to a friend'));
+}
+function copyText(text, okText) {
+  const done = () => toast(okText, 'good');
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => prompt(T('Скопируй:', 'Copy:'), text));
+  else prompt(T('Скопируй:', 'Copy:'), text);
+}
+
+// Ссылка-приглашение (?friend=КОД): спрашиваем, добавить ли этого игрока.
+async function offerFriendFromLink() {
+  let code = null;
+  try { code = sessionStorage.getItem('tol_friend'); sessionStorage.removeItem('tol_friend'); } catch { /* нет хранилища */ }
+  if (!code) return;
+  let r;
+  try { r = await api.friendsDo({ action: 'preview', code }); } catch (e) { toast(e.message, 'bad'); return; }
+  ui.tab = 'friends'; render();
+  if (r.status === 'friends') { toast(T(`Вы уже друзья с «${r.name}»`, `You’re already friends with “${r.name}”`), 'info'); return; }
+  openSheet(`
+    <h2>🤝 ${T('Добавить в друзья?', 'Add as a friend?')}</h2>
+    <p>${T(`«${esc(r.name)}» зовёт тебя в друзья. Вы будете видеть деревья, уровни и огоньки друг друга. Дневник, заметки и история отметок останутся личными.`, `“${esc(r.name)}” invites you to be friends. You’ll see each other’s trees, levels and streaks. Journals, notes and history stay private.`)}</p>
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" data-action="close-sheet">${T('Не сейчас', 'Not now')}</button>
+      <button class="btn btn-primary" data-action="friend-add-code" data-code="${esc(code)}">${T('Добавить', 'Add')}</button>
+    </div>`);
 }
 
 // --- Вкладка «Навыки» ---
@@ -2351,6 +2594,7 @@ function bindEvents() {
     // Вкладка была открыта с вчерашнего дня — обновляем «сегодня» и огоньки.
     if (ui.save && ui.renderedDay && ui.renderedDay !== dayKey(Date.now()) && $('#sheet').hidden && !tourActive()) render();
     pullFromServer();
+    checkFriendInbox();
   });
   window.addEventListener('focus', pullFromServer);
   document.addEventListener('click', onClick);
@@ -2376,6 +2620,11 @@ function bindEvents() {
     e.preventDefault();
     if (e.target.id === 'auth-form') return submitAuth(e.target);
     if (e.target.id === 'forgot-form') return submitForgot(e.target);
+    if (e.target.id === 'friend-form') {
+      const code = String(new FormData(e.target).get('code') || '').trim();
+      if (!code) return toast(T('Введи код друга', 'Enter a friend code'), 'info');
+      return friendAction({ action: 'add', code });
+    }
     if (e.target.id === 'reset-form') return submitReset(e.target);
     if (e.target.id === 'sheet-form') {
       const fn = $('#sheet')._onSubmit;
@@ -2489,6 +2738,30 @@ function onClick(e) {
     case 'forgot-pass': return renderForgot();
     case 'back-to-login': return showAuth();
     case 'open-path': return openPath();
+    case 'friends-reload': ui.friendsError = null; loadFriends(true); return render();
+    case 'open-friend': return openFriend(el.dataset.id);
+    case 'cheer': return cheerFriend(el.dataset.id);
+    case 'friend-accept': return friendAction({ action: 'accept', id: Number(el.dataset.id) }, T('Теперь вы друзья 🤝', 'You’re friends now 🤝'));
+    case 'friend-decline': return friendAction({ action: 'decline', id: Number(el.dataset.id) });
+    case 'friend-share': return shareInvite();
+    case 'friend-copy': return copyText(fmtCode(ui.friends?.code), T('Код скопирован', 'Code copied'));
+    case 'friend-add-code': closeSheet(); return friendAction({ action: 'add', code: el.dataset.code });
+    case 'friend-remove-ask': {
+      const f = ui.friends?.friends.find(x => x.id === Number(el.dataset.id));
+      return openSheet(`
+        <h2>${T('Удалить из друзей?', 'Remove friend?')}</h2>
+        <p>${T(`Вы с «${esc(f?.name || '')}» перестанете видеть прогресс друг друга. Добавиться снова можно по коду.`, `You and “${esc(f?.name || '')}” will stop seeing each other’s progress. You can add each other again with a code.`)}</p>
+        <div class="sheet-actions">
+          <button class="btn btn-ghost" data-action="close-sheet">${T('Отмена', 'Cancel')}</button>
+          <button class="btn btn-primary" data-action="friend-remove" data-id="${el.dataset.id}">${T('Удалить', 'Remove')}</button>
+        </div>`);
+    }
+    case 'friend-remove': {
+      const fr = (ui.friends?.friends || []).find(x => x.id === Number(el.dataset.id));
+      closeSheet();
+      if (!fr) return toast(T('Не получилось — обнови список и попробуй ещё раз', 'Didn’t work — refresh and try again'), 'bad');
+      return friendAction({ action: 'remove', id: fr.since }, T(`«${fr.name}» больше не в друзьях`, `“${fr.name}” removed from friends`));
+    }
     case 'dismiss-tg-warn': ui.save.seenTips = [...new Set([...ui.save.seenTips, 'tg-warn'])]; commit(); return toast(T('Напомню в настройках → «Аккаунт»', 'You’ll find it in Settings → Account'), 'info');
     case 'install-app': return installApp();
     case 'add-goal': return openAddGoal();
